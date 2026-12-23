@@ -1,0 +1,10 @@
+target/
+artifacts/
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+*.log
+.DS_Store
+node_modules/
