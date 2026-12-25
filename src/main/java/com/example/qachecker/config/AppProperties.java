@@ -80,6 +80,7 @@ public class AppProperties {
         private int navigationTimeoutMs = 30000;
         private int settleTimeoutMs = 5000;
         private int maxLinksToCheck = 100;
+        private boolean allowPrivateLinkChecks = false;
 
         public int getNavigationTimeoutMs() {
             return navigationTimeoutMs;
@@ -103,6 +104,14 @@ public class AppProperties {
 
         public void setMaxLinksToCheck(int maxLinksToCheck) {
             this.maxLinksToCheck = maxLinksToCheck;
+        }
+
+        public boolean isAllowPrivateLinkChecks() {
+            return allowPrivateLinkChecks;
+        }
+
+        public void setAllowPrivateLinkChecks(boolean allowPrivateLinkChecks) {
+            this.allowPrivateLinkChecks = allowPrivateLinkChecks;
         }
     }
 }

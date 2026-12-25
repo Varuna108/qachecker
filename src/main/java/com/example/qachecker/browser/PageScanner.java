@@ -18,22 +18,15 @@ import com.microsoft.playwright.options.WaitUntilState;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
 
 /**
  * Открывает страницу в свежем контексте и собирает всё, что нужно аудитору:
- * консоль, сеть, изображения, ссылки, формы, поля и компактное ARIA-дерево с рефами.
+ * консоль, сеть, изображения, ссылки, формы, поля и компактное ARIA-дерево
+ * с рефами. Живость ссылок проверяет {@link LinkChecker}.
  */
 @Component
 public class PageScanner {
@@ -48,16 +41,19 @@ public class PageScanner {
               const INTERACTIVE_ROLES = ['button', 'link', 'textbox', 'checkbox', 'radio', 'switch',
                 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'tab', 'option', 'combobox',
                 'searchbox', 'slider', 'scrollbar'];
+              const collapse = (s) => (s || '').replace(/\\s+/g, ' ').trim();
+              const inputTypeOf = (el) => (el.type || '').toLowerCase();
               const roleOf = (el) => {
                 const explicit = el.getAttribute('role');
                 if (explicit) return explicit;
                 const tag = el.tagName;
                 if (tag === 'INPUT') {
-                  const t = (el.type || '').toLowerCase();
+                  const t = inputTypeOf(el);
                   if (t === 'checkbox') return 'checkbox';
                   if (t === 'radio') return 'radio';
                   if (t === 'submit' || t === 'button' || t === 'reset') return 'button';
                   if (t === 'search') return 'searchbox';
+                  if (t === 'hidden' || t === 'image') return null;
                   return 'textbox';
                 }
                 if (tag === 'SELECT') return el.multiple ? 'listbox' : 'combobox';
@@ -69,6 +65,10 @@ public class PageScanner {
                 return null;
               };
               const isInteractive = (el) => {
+                if (el.tagName === 'INPUT') {
+                  const t = inputTypeOf(el);
+                  if (t === 'hidden' || t === 'image') return false;
+                }
                 const role = roleOf(el);
                 if (role && INTERACTIVE_ROLES.includes(role)) return true;
                 if (el.hasAttribute('onclick')) return true;
@@ -76,20 +76,32 @@ public class PageScanner {
                 if (ti !== null && parseInt(ti, 10) >= 0) return true;
                 return false;
               };
+              const labelledByText = (el) => {
+                const ids = el.getAttribute('aria-labelledby');
+                if (!ids) return '';
+                const parts = ids.split(/\\s+/)
+                  .map((i) => document.getElementById(i))
+                  .filter(Boolean);
+                return collapse(parts.map((p) => p.textContent).join(' '));
+              };
               const nameOf = (el) => {
                 const al = el.getAttribute('aria-label');
-                if (al && al.trim()) return al.trim().slice(0, 80);
+                if (al && al.trim()) return collapse(al).slice(0, 80);
+                const lb = labelledByText(el);
+                if (lb) return lb.slice(0, 80);
                 const tag = el.tagName;
                 if ((tag === 'INPUT' || tag === 'TEXTAREA')) {
                   const ph = el.getAttribute('placeholder');
-                  if (ph && ph.trim()) return ph.trim().slice(0, 80);
+                  if (ph && ph.trim()) return collapse(ph).slice(0, 80);
                 }
                 if (tag === 'INPUT' && el.type === 'submit') {
                   const v = el.getAttribute('value');
-                  if (v && v.trim()) return v.trim().slice(0, 80);
+                  if (v && v.trim()) return collapse(v).slice(0, 80);
                 }
+                const ti = el.getAttribute('title');
+                if (ti && ti.trim()) return collapse(ti).slice(0, 80);
                 if (['BUTTON', 'A', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'SUMMARY'].includes(tag)) {
-                  const t = (el.textContent || '').trim().slice(0, 80);
+                  const t = collapse(el.textContent).slice(0, 80);
                   if (t) return t;
                 }
                 return '';
@@ -99,7 +111,9 @@ public class PageScanner {
               const walk = (el, depth) => {
                 if (depth > 14 || nodeCount > 6000) return null;
                 const tag = el.tagName;
-                if (SKIP.has(tag)) return null;
+                if (SKIP.has(tag) || tag === 'svg' || tag === 'SVG') return null;
+                if (el.hidden) return null;
+                if (el.getAttribute('aria-hidden') === 'true') return null;
                 nodeCount++;
                 const node = { tag: tag.toLowerCase() };
                 const role = roleOf(el);
@@ -139,49 +153,47 @@ public class PageScanner {
                 const absHref = abs(href);
                 if (seen.has(absHref)) continue;
                 seen.add(absHref);
-                links.push({ href: absHref, text: (a.textContent || '').trim().slice(0, 80) });
+                links.push({ href: absHref, text: collapse(a.textContent).slice(0, 80) });
               }
               const labelOf = (el) => {
                 if (el.labels && el.labels.length) {
-                  const t = (el.labels[0].textContent || '').trim();
+                  const t = collapse(el.labels[0].textContent);
                   if (t) return t;
                 }
                 const al = el.getAttribute('aria-label');
-                if (al && al.trim()) return al.trim();
+                if (al && al.trim()) return collapse(al);
+                const lb = labelledByText(el);
+                if (lb) return lb;
+                const ti = el.getAttribute('title');
+                if (ti && ti.trim()) return collapse(ti);
                 return '';
               };
+              const isField = (el) => {
+                const t = inputTypeOf(el);
+                return !(t === 'hidden' || t === 'submit');
+              };
+              const fieldInfo = (el) => ({
+                tag: el.tagName.toLowerCase(),
+                type: inputTypeOf(el) || el.tagName.toLowerCase(),
+                name: el.name || '',
+                id: el.id || '',
+                required: !!el.required,
+                label: labelOf(el),
+                placeholder: el.getAttribute('placeholder') || ''
+              });
               for (const el of document.querySelectorAll('input, select, textarea')) {
-                const t = (el.type || '').toLowerCase();
-                if (t === 'hidden' || t === 'submit') continue;
-                inputs.push({
-                  tag: el.tagName.toLowerCase(),
-                  type: t || el.tagName.toLowerCase(),
-                  name: el.name || '',
-                  id: el.id || '',
-                  required: !!el.required,
-                  label: labelOf(el),
-                  placeholder: el.getAttribute('placeholder') || ''
-                });
+                if (isField(el)) inputs.push(fieldInfo(el));
               }
               for (const f of document.forms) {
                 const fields = [];
                 for (const el of f.querySelectorAll('input, select, textarea')) {
-                  const t = (el.type || '').toLowerCase();
-                  if (t === 'hidden' || t === 'submit') continue;
-                  fields.push({
-                    tag: el.tagName.toLowerCase(),
-                    type: t || el.tagName.toLowerCase(),
-                    name: el.name || '',
-                    id: el.id || '',
-                    required: !!el.required,
-                    label: labelOf(el),
-                    placeholder: el.getAttribute('placeholder') || ''
-                  });
+                  if (isField(el)) fields.push(fieldInfo(el));
                 }
+                const action = f.getAttribute('action');
                 forms.push({
                   name: f.name || f.id || '',
                   method: (f.getAttribute('method') || 'get').toLowerCase(),
-                  action: f.getAttribute('action') || '',
+                  action: action ? abs(action) : (f.action || ''),
                   fields
                 });
               }
@@ -199,17 +211,15 @@ public class PageScanner {
 
     private final AppProperties props;
     private final BrowserService browserService;
+    private final LinkChecker linkChecker;
     private final ObjectMapper objectMapper;
-    private final HttpClient httpClient;
 
-    public PageScanner(AppProperties props, BrowserService browserService, ObjectMapper objectMapper) {
+    public PageScanner(AppProperties props, BrowserService browserService,
+            LinkChecker linkChecker, ObjectMapper objectMapper) {
         this.props = props;
         this.browserService = browserService;
+        this.linkChecker = linkChecker;
         this.objectMapper = objectMapper;
-        this.httpClient = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(3))
-                .followRedirects(HttpClient.Redirect.NORMAL)
-                .build();
     }
 
     public PageScanResult scan(String url, Path screenshotsDir) throws IOException {
@@ -218,104 +228,67 @@ public class PageScanner {
         List<ConsoleEntry> console = new CopyOnWriteArrayList<>();
         List<NetworkEntry> network = new CopyOnWriteArrayList<>();
 
-        BrowserContext context = browser.newContext(new Browser.NewContextOptions()
+        try (BrowserContext context = browser.newContext(new Browser.NewContextOptions()
                 .setViewportSize(new ViewportSize(props.getBrowser().getViewportWidth(),
-                        props.getBrowser().getViewportHeight())));
-        Page page = context.newPage();
-        page.onConsoleMessage(msg -> console.add(new ConsoleEntry(String.valueOf(msg.type()), msg.text(), null)));
-        page.onRequestFailed(req -> network.add(new NetworkEntry(req.url(), req.method(),
-                String.valueOf(req.resourceType()), -1, req.failure())));
-        page.onResponse(res -> {
-            if (res.status() >= 400) {
-                network.add(new NetworkEntry(res.url(), res.request().method(),
-                        String.valueOf(res.request().resourceType()), res.status(), null));
-            }
-        });
+                        props.getBrowser().getViewportHeight())))) {
+            Page page = context.newPage();
+            page.onConsoleMessage(msg -> console.add(new ConsoleEntry(String.valueOf(msg.type()), msg.text(), null)));
+            page.onPageError(err -> console.add(new ConsoleEntry("pageerror", err, null)));
+            page.onRequestFailed(req -> network.add(new NetworkEntry(req.url(), req.method(),
+                    String.valueOf(req.resourceType()), -1, req.failure())));
+            page.onResponse(res -> {
+                if (res.status() >= 400) {
+                    network.add(new NetworkEntry(res.url(), res.request().method(),
+                            String.valueOf(res.request().resourceType()), res.status(), null));
+                }
+            });
 
-        page.navigate(url, new Page.NavigateOptions()
-                .setTimeout(props.getScan().getNavigationTimeoutMs())
-                .setWaitUntil(WaitUntilState.DOMCONTENTLOADED));
-        try {
-            page.waitForLoadState(LoadState.NETWORKIDLE, new Page.WaitForLoadStateOptions()
-                    .setTimeout(props.getScan().getSettleTimeoutMs()));
-        } catch (Exception ignored) {
-            // страница не успокоилась за settle-budget — это не ошибка, а данные для аудита
-        }
-
-        String title = page.title();
-        String finalUrl = page.url();
-
-        JsonNode collected = objectMapper.readTree((String) page.evaluate(COLLECT_JS));
-        List<ImageInfo> images = parseImages(collected.path("images"));
-        List<LinkInfo> links = parseLinks(collected.path("links"));
-        List<FormInfo> forms = parseForms(collected.path("forms"));
-        List<FieldInfo> inputs = parseFields(collected.path("inputs"));
-        String treeJson = collected.hasNonNull("tree") ? collected.get("tree").toString() : null;
-
-        long ts = System.currentTimeMillis();
-        Path desktop = screenshotsDir.resolve("scan-" + ts + "-desktop.png");
-        page.screenshot(new Page.ScreenshotOptions().setPath(desktop));
-
-        Path mobile = screenshotsDir.resolve("scan-" + ts + "-mobile.png");
-        try (BrowserContext mobileCtx = browser.newContext(new Browser.NewContextOptions()
-                .setViewportSize(new ViewportSize(props.getBrowser().getMobileViewportWidth(),
-                        props.getBrowser().getMobileViewportHeight())))) {
-            Page mobilePage = mobileCtx.newPage();
-            mobilePage.navigate(url, new Page.NavigateOptions()
+            page.navigate(url, new Page.NavigateOptions()
                     .setTimeout(props.getScan().getNavigationTimeoutMs())
                     .setWaitUntil(WaitUntilState.DOMCONTENTLOADED));
             try {
-                mobilePage.waitForLoadState(LoadState.NETWORKIDLE, new Page.WaitForLoadStateOptions()
+                page.waitForLoadState(LoadState.NETWORKIDLE, new Page.WaitForLoadStateOptions()
                         .setTimeout(props.getScan().getSettleTimeoutMs()));
             } catch (Exception ignored) {
-                // мобильный контекст не успокоился — не ошибка
+                // страница не успокоилась за settle-budget — это не ошибка, а данные для аудита
             }
-            mobilePage.screenshot(new Page.ScreenshotOptions().setPath(mobile));
-        }
 
-        context.close();
+            String title = page.title();
+            String finalUrl = page.url();
 
-        List<LinkInfo> checkedLinks = checkLinks(links);
-        long durationMs = (System.nanoTime() - start) / 1_000_000;
+            JsonNode collected = objectMapper.readTree((String) page.evaluate(COLLECT_JS));
+            List<ImageInfo> images = parseImages(collected.path("images"));
+            List<LinkInfo> links = parseLinks(collected.path("links"));
+            List<FormInfo> forms = parseForms(collected.path("forms"));
+            List<FieldInfo> inputs = parseFields(collected.path("inputs"));
+            String treeJson = collected.hasNonNull("tree") ? collected.get("tree").toString() : null;
 
-        return new PageScanResult(url, finalUrl, title, durationMs, console, network, images, checkedLinks, forms,
-                inputs, treeJson, desktop.toString(), mobile.toString());
-    }
+            long ts = System.currentTimeMillis();
+            Path desktop = screenshotsDir.resolve("scan-" + ts + "-desktop.png");
+            page.screenshot(new Page.ScreenshotOptions().setPath(desktop));
 
-    private List<LinkInfo> checkLinks(List<LinkInfo> links) {
-        int cap = props.getScan().getMaxLinksToCheck();
-        List<LinkInfo> subset = links.size() > cap ? links.subList(0, cap) : links;
-        if (subset.isEmpty()) {
-            return List.of();
-        }
-        try (var exec = Executors.newVirtualThreadPerTaskExecutor()) {
-            List<Future<LinkInfo>> futures = subset.stream()
-                    .map(link -> exec.submit(() -> checkLink(link)))
-                    .toList();
-            List<LinkInfo> result = new ArrayList<>(futures.size());
-            for (Future<LinkInfo> future : futures) {
+            Path mobile = screenshotsDir.resolve("scan-" + ts + "-mobile.png");
+            try (BrowserContext mobileCtx = browser.newContext(new Browser.NewContextOptions()
+                    .setViewportSize(new ViewportSize(props.getBrowser().getMobileViewportWidth(),
+                            props.getBrowser().getMobileViewportHeight())))) {
+                Page mobilePage = mobileCtx.newPage();
+                mobilePage.navigate(url, new Page.NavigateOptions()
+                        .setTimeout(props.getScan().getNavigationTimeoutMs())
+                        .setWaitUntil(WaitUntilState.DOMCONTENTLOADED));
                 try {
-                    result.add(future.get(10, TimeUnit.SECONDS));
-                } catch (Exception e) {
-                    // не должно происходить; прощаем
+                    mobilePage.waitForLoadState(LoadState.NETWORKIDLE, new Page.WaitForLoadStateOptions()
+                            .setTimeout(props.getScan().getSettleTimeoutMs()));
+                } catch (Exception ignored) {
+                    // мобильный контекст не успокоился — не ошибка
                 }
+                mobilePage.screenshot(new Page.ScreenshotOptions().setPath(mobile));
             }
-            return result;
-        }
-    }
 
-    private LinkInfo checkLink(LinkInfo link) {
-        try {
-            HttpRequest request = HttpRequest.newBuilder(URI.create(link.href()))
-                    .method("HEAD", HttpRequest.BodyPublishers.noBody())
-                    .timeout(Duration.ofSeconds(4))
-                    .build();
-            HttpResponse<Void> response = httpClient.send(request, HttpResponse.BodyHandlers.discarding());
-            return new LinkInfo(link.href(), link.text(), response.statusCode(), null);
-        } catch (Exception e) {
-            String text = e.getMessage();
-            return new LinkInfo(link.href(), link.text(), -1,
-                    (e.getClass().getSimpleName() + (text != null ? ": " + text : "")).trim());
+            List<LinkInfo> checkedLinks = linkChecker.check(links);
+            long durationMs = (System.nanoTime() - start) / 1_000_000;
+
+            return new PageScanResult(url, finalUrl, title, durationMs, console, network, images, checkedLinks,
+                    forms, inputs, treeJson, desktop.toString(), mobile.toString());
         }
     }
 

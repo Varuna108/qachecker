@@ -6,8 +6,13 @@ import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 /**
- * Раздача артефактов (скриншоты, загруженный html) из файловой системы
- * по URL /artifacts/**.
+ * Раздача артефактов из файловой системы. Отдаются только две ветки:
+ * <ul>
+ *   <li>/artifacts/screenshots/** — PNG скриншотов (читаем browser-ом как картинку);</li>
+ *   <li>/artifacts/html/** — загруженные HTML-артефакты (рисуем в браузере пользователя;
+ *   заголовки безопасности навешивает {@link HtmlArtifactHeadersFilter}).</li>
+ * </ul>
+ * Прочие файлы корня артефактов наружу не отдаются.
  */
 @Configuration
 public class WebConfig implements WebMvcConfigurer {
@@ -20,11 +25,14 @@ public class WebConfig implements WebMvcConfigurer {
 
     @Override
     public void addResourceHandlers(ResourceHandlerRegistry registry) {
-        String location = artifactStore.root().toUri().toString();
-        if (!location.endsWith("/")) {
-            location = location + "/";
-        }
-        registry.addResourceHandler("/artifacts/**")
-                .addResourceLocations(location);
+        registry.addResourceHandler("/artifacts/screenshots/**")
+                .addResourceLocations(childLocation("screenshots"));
+        registry.addResourceHandler("/artifacts/html/**")
+                .addResourceLocations(childLocation("html"));
+    }
+
+    private String childLocation(String child) {
+        String location = artifactStore.root().resolve(child).toUri().toString();
+        return location.endsWith("/") ? location : location + "/";
     }
 }
