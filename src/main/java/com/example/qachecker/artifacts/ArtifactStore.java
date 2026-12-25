@@ -76,7 +76,10 @@ public class ArtifactStore {
         return resolve(relativePath).toUri().toString();
     }
 
-    private String relativize(Path absolute) {
+    /**
+     * Путь артефакта относительно корня (для хранения в БД и отдачі по HTTP).
+     */
+    public String relativize(Path absolute) {
         // на Windows relativize отдаёт '\' — нормализуем в '/' для БД и URL
         return root.relativize(absolute).toString().replace('\\', '/');
     }
