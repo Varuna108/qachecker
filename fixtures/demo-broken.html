@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>QaChecker — демо-фикстура с проблемами</title>
+    <!--
+        Намеренные проблемы для проверки аудит-правил:
+        1. консольная ошибка      -> ConsoleErrorsRule
+        2. битая картинка (file)  -> BrokenImagesRule + NetworkErrorsRule
+        3. картинка без alt       -> MissingAltRule
+        4. поля без label          -> MissingLabelRule
+        5. ссылка на мёртвый порт -> BrokenLinksRule (connection refused)
+    -->
+</head>
+<body>
+    <h1>Демо-фикстура QaChecker</h1>
+    <p>Страница с заведомыми проблемами для проверки детерминированных аудит-правил.</p>
+
+    <img src="does-not-exist.png" width="120" height="80">
+
+    <p>
+        <a href="http://127.0.0.1:1/missing">Ссылка на несуществующий порт</a>
+    </p>
+
+    <form>
+        <input type="text" name="login">
+        <input type="password" name="password">
+        <select name="mode">
+            <option value="fast">Быстрый</option>
+            <option value="slow">Медленный</option>
+        </select>
+        <button type="submit">Отправить</button>
+    </form>
+
+    <script>
+        console.error("QaChecker demo: намеренная консольная ошибка");
+    </script>
+</body>
+</html>
