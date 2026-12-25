@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title th:text="${target.title} ?: ('QaChecker — цель #' + ${target.id})">QaChecker</title>
+    <link rel="stylesheet" th:href="@{/css/app.css}">
+    <script th:src="@{/js/app.js}" defer></script>
+</head>
+<body>
+<header>
+    <a href="/">← все цели</a>
+    <h1 th:text="${target.title} ?: ('Цель #' + ${target.id})">Цель</h1>
+    <p class="subtitle">
+        <span th:text="${target.sourceType}">URL</span> ·
+        <span th:text="${target.url} ?: ${target.artifactPath}">адрес</span> ·
+        статус: <strong th:text="${target.scanStatus}">NEW</strong>
+        <span th:if="${target.lastScannedAt}"> · сканировалась: <span th:text="${target.lastScannedAt}">—</span></span>
+    </p>
+</header>
+<main>
+    <section class="card">
+        <form method="post" th:action="@{/ui/targets/{id}/scan(id=${target.id})}">
+            <button type="submit" class="primary">Сканировать (снапшот + аудит без ИИ)</button>
+        </form>
+    </section>
+    <section class="card">
+        <h2>Чек-лист <span class="muted" th:text="'(' + ${#lists.size(checklist)} + ')'">(0)</span></h2>
+        <table th:unless="${#lists.isEmpty(checklist)}">
+            <thead>
+            <tr>
+                <th title="включено в прогон">✓</th>
+                <th>Проверка</th>
+                <th>Категория</th>
+                <th>Источник</th>
+                <th>Ожидаемый результат</th>
+                <th></th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr th:each="item : ${checklist}">
+                <td>
+                    <form method="post"
+                          th:id="|toggle-${item.id}|"
+                          th:action="@{/ui/checklist-items/{id}/enabled(id=${item.id})}">
+                        <input type="hidden" name="enabled" th:id="|enabled-${item.id}|" th:value="${item.enabled}">
+                        <input type="checkbox" th:checked="${item.enabled}" class="toggle"
+                               th:attr="data-form=|toggle-${item.id}|">
+                    </form>
+                </td>
+                <td th:text="${item.title}">Проверка</td>
+                <td th:text="${item.category}">CATEGORY</td>
+                <td>
+                    <span class="badge"
+                          th:classappend="'badge-' + ${#strings.toLowerCase(item.origin)}"
+                          th:text="${item.origin}">AUTO</span>
+                </td>
+                <td th:text="${item.expectedResult}">ожидаемый результат</td>
+                <td>
+                    <form method="post"
+                          th:action="@{/ui/checklist-items/{id}/delete(id=${item.id})}"
+                          onsubmit="return confirm('Удалить пункт чек-листа?');">
+                        <button type="submit" class="danger" title="удалить пункт">✕</button>
+                    </form>
+                </td>
+            </tr>
+            </tbody>
+        </table>
+        <p th:if="${#lists.isEmpty(checklist)}" class="empty">
+            Чек-лист пуст — запустите сканирование или добавьте проверку вручную.
+        </p>
+    </section>
+    <section class="card">
+        <h2>Добавить проверку (USER)</h2>
+        <form method="post" th:action="@{/ui/targets/{id}/checklist(id=${target.id})}" class="row">
+            <input type="text" name="title" placeholder="Что проверить?" required>
+            <input type="text" name="expectedResult" placeholder="Ожидаемый результат">
+            <button type="submit">Добавить</button>
+        </form>
+    </section>
+</main>
+</body>
+</html>
