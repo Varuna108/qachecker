@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title>QaChecker — цели</title>
+    <link rel="stylesheet" th:href="@{/css/app.css}">
+</head>
+<body>
+<header>
+    <h1>QaChecker</h1>
+    <p class="subtitle">local-first QA checker: Playwright + AI checklist</p>
+</header>
+<main>
+    <section class="card">
+        <h2>Добавить цель</h2>
+        <form method="post" action="/ui/targets" class="row">
+            <input type="text" name="url" placeholder="https://example.com" required>
+            <button type="submit">Проверить URL</button>
+        </form>
+        <form method="post" action="/ui/targets/upload" enctype="multipart/form-data" class="row">
+            <input type="file" name="file" accept=".html,.htm" required>
+            <button type="submit">Загрузить .html</button>
+        </form>
+    </section>
+    <section class="card">
+        <h2>Цели</h2>
+        <table th:unless="${#lists.isEmpty(targets)}">
+            <thead>
+            <tr>
+                <th>#</th>
+                <th>Источник</th>
+                <th>Адрес</th>
+                <th>Статус</th>
+                <th></th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr th:each="target : ${targets}">
+                <td th:text="${target.id}">1</td>
+                <td>
+                    <span class="badge"
+                          th:classappend="'badge-' + ${#strings.toLowerCase(target.sourceType)}"
+                          th:text="${target.sourceType}">URL</span>
+                </td>
+                <td>
+                    <a th:href="@{/targets/{id}(id=${target.id})}"
+                       th:text="${target.url} ?: ${target.artifactPath}">адрес</a>
+                </td>
+                <td>
+                    <span class="status"
+                          th:classappend="'status-' + ${#strings.toLowerCase(target.scanStatus)}"
+                          th:text="${target.scanStatus}">NEW</span>
+                </td>
+                <td><a th:href="@{/targets/{id}(id=${target.id})}">открыть →</a></td>
+            </tr>
+            </tbody>
+        </table>
+        <p th:if="${#lists.isEmpty(targets)}" class="empty">
+            Пока нет целей — добавьте URL или загрузите .html-файл.
+        </p>
+    </section>
+</main>
+</body>
+</html>
