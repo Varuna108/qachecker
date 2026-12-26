@@ -175,7 +175,7 @@ public class PageScanner {
               };
               const isField = (el) => {
                 const t = inputTypeOf(el);
-                return !(t === 'hidden' || t === 'submit');
+                return !(t === 'hidden' || t === 'submit' || t === 'button' || t === 'reset' || t === 'image');
               };
               const fieldInfo = (el) => ({
                 tag: el.tagName.toLowerCase(),

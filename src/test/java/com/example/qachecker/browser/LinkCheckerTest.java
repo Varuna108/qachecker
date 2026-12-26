@@ -85,6 +85,32 @@ class LinkCheckerTest {
     }
 
     @Test
+    void redirectToDisallowedSchemeIsCutOff() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        int port = server.getAddress().getPort();
+        server.createContext("/redirect", exchange -> {
+            exchange.getResponseHeaders().add("Location", "file:///etc/passwd");
+            exchange.sendResponseHeaders(302, -1);
+        });
+        server.start();
+        try {
+            props.getScan().setAllowPrivateLinkChecks(true);
+            LinkChecker checker = new LinkChecker(props);
+
+            List<LinkInfo> result = checker.check(
+                    List.of(new LinkInfo("http://127.0.0.1:" + port + "/redirect", "r", null, null)));
+
+            assertEquals(1, result.size());
+            assertEquals(302, result.get(0).status(), "редирект на file: должен отсекаться, статус 302 сохранён");
+            assertNotNull(result.get(0).statusText());
+            assertTrue(result.get(0).statusText().contains("отсечён"),
+                    "statusText должен объяснять отсечение, но был: " + result.get(0).statusText());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
     void redirect302ToLoopbackIsFollowed() throws Exception {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         int port = server.getAddress().getPort();
