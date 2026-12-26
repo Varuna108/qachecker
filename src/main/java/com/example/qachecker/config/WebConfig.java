@@ -1,6 +1,8 @@
 package com.example.qachecker.config;
 
 import com.example.qachecker.artifacts.ArtifactStore;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
@@ -21,6 +23,19 @@ public class WebConfig implements WebMvcConfigurer {
 
     public WebConfig(ArtifactStore artifactStore) {
         this.artifactStore = artifactStore;
+    }
+
+    /**
+     * Заголовки безопасности для html-артефактов навешиваются фильтром,
+     * привязанным к URL-паттерну /artifacts/html/*.
+     */
+    @Bean
+    public FilterRegistrationBean<HtmlArtifactHeadersFilter> htmlArtifactHeadersFilter() {
+        FilterRegistrationBean<HtmlArtifactHeadersFilter> registration = new FilterRegistrationBean<>();
+        registration.setFilter(new HtmlArtifactHeadersFilter());
+        registration.addUrlPatterns("/artifacts/html/*");
+        registration.setName("htmlArtifactHeadersFilter");
+        return registration;
     }
 
     @Override

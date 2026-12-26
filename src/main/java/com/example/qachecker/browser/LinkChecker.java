@@ -11,9 +11,12 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -23,6 +26,9 @@ import org.springframework.stereotype.Component;
  * <ul>
  *   <li>проверяются только http/https-схемы, #fragment отрезается;</li>
  *   <li>HEAD с fallback на GET при 403/405;</li>
+ *   <li>редиректы обрабатываются вручную (HttpClient Redirect.NEVER) до
+ *       {@link #MAX_REDIRECTS} хопов, на каждом хопе проверяются схема и
+ *       приватность адреса — защита от redirect-SSRF;</li>
  *   <li>loopback/приватные адреса блокируются, пока не включено
  *       app.scan.allow-private-link-checks (в профиле test — включено);</li>
  *   <li>пропущенные ссылки помечаются statusText, а статус остаётся null,
@@ -36,6 +42,9 @@ public class LinkChecker {
     private static final String USER_AGENT = "QaChecker/0.1 link-checker";
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(3);
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(4);
+    private static final Duration LINK_TIMEOUT = Duration.ofSeconds(10);
+    private static final int MAX_REDIRECTS = 5;
+    private static final Set<Integer> REDIRECT_STATUS = Set.of(301, 302, 303, 307, 308);
 
     private final AppProperties props;
     private final HttpClient httpClient;
@@ -44,7 +53,7 @@ public class LinkChecker {
         this.props = props;
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(CONNECT_TIMEOUT)
-                .followRedirects(HttpClient.Redirect.NORMAL)
+                .followRedirects(HttpClient.Redirect.NEVER)
                 .build();
     }
 
@@ -61,13 +70,17 @@ public class LinkChecker {
             List<LinkInfo> result = new ArrayList<>(futures.size());
             for (Future<LinkInfo> future : futures) {
                 try {
-                    result.add(future.get());
+                    result.add(future.get(LINK_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS));
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
-                    log.warn("Проверка ссылок прервана: {}", e.getMessage());
+                    log.warn("Проверка ссылок прервана — отменяю остальные future");
+                    futures.forEach(f -> f.cancel(true));
                     break;
                 } catch (ExecutionException e) {
                     log.warn("Проверка ссылки не завершилась: {}", describe(e.getCause()));
+                } catch (TimeoutException e) {
+                    future.cancel(true);
+                    log.warn("Проверка ссылки не завершилась за {} мс — отменена", LINK_TIMEOUT.toMillis());
                 }
             }
             return result;
@@ -76,22 +89,9 @@ public class LinkChecker {
 
     private LinkInfo checkOne(LinkInfo link) {
         String href = withoutFragment(link.href());
-        URI uri;
-        try {
-            uri = URI.create(href);
-        } catch (IllegalArgumentException e) {
-            return skipped(link, "некорректный URI");
-        }
-        String scheme = uri.getScheme();
-        if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) {
-            return skipped(link, "схема \"" + scheme + "\" не проверяется");
-        }
-        if (uri.getHost() == null) {
-            return skipped(link, "host отсутствует");
-        }
-        if (!props.getScan().isAllowPrivateLinkChecks() && isPrivateAddress(uri.getHost())) {
-            return skipped(link, "loopback/приватный адрес заблокирован "
-                    + "(app.scan.allow-private-link-checks=false)");
+        String blockReason = blockReason(href);
+        if (blockReason != null) {
+            return skipped(link, blockReason);
         }
         try {
             return probe(link, href);
@@ -100,24 +100,74 @@ public class LinkChecker {
         }
     }
 
+    /**
+     * Проходит ссылку, следуя за редиректами вручную (до MAX_REDIRECTS).
+     * На каждом хопе валидируются схема и приватность адреса.
+     */
     private LinkInfo probe(LinkInfo link, String href) throws Exception {
-        HttpResponse<Void> response = httpClient.send(request(href)
+        String current = href;
+        for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
+            HttpResponse<Void> response = probeOnce(current);
+            int status = response.statusCode();
+            if (!REDIRECT_STATUS.contains(status)) {
+                return new LinkInfo(link.href(), link.text(), status, null);
+            }
+            String location = response.headers().firstValue("location").orElse(null);
+            if (location == null || location.isBlank()) {
+                return new LinkInfo(link.href(), link.text(), status, "редирект без Location");
+            }
+            String next = withoutFragment(URI.create(current).resolve(location).toString());
+            String blockReason = blockReason(next);
+            if (blockReason != null) {
+                return new LinkInfo(link.href(), link.text(), status,
+                        "редирект на " + next + " отсечён: " + blockReason);
+            }
+            current = next;
+        }
+        return new LinkInfo(link.href(), link.text(), -1, "слишком много редиректов (> " + MAX_REDIRECTS + ")");
+    }
+
+    private HttpResponse<Void> probeOnce(String url) throws java.io.IOException, InterruptedException {
+        HttpResponse<Void> response = httpClient.send(request(url)
                 .method("HEAD", HttpRequest.BodyPublishers.noBody()).build(),
                 HttpResponse.BodyHandlers.discarding());
         int status = response.statusCode();
         if (status == 403 || status == 405) {
             // сервер не любит HEAD — повторяем обычный GET
-            status = httpClient.send(request(href)
+            response = httpClient.send(request(url)
                     .method("GET", HttpRequest.BodyPublishers.noBody()).build(),
-                    HttpResponse.BodyHandlers.discarding()).statusCode();
+                    HttpResponse.BodyHandlers.discarding());
         }
-        return new LinkInfo(link.href(), link.text(), status, null);
+        return response;
     }
 
-    private HttpRequest.Builder request(String href) {
-        return HttpRequest.newBuilder(URI.create(href))
+    private HttpRequest.Builder request(String url) {
+        return HttpRequest.newBuilder(URI.create(url))
                 .timeout(REQUEST_TIMEOUT)
                 .header("User-Agent", USER_AGENT);
+    }
+
+    /**
+     * Причина, по которой адрес не проверяется, либо null если можно проверить.
+     */
+    private String blockReason(String url) {
+        URI uri;
+        try {
+            uri = URI.create(url);
+        } catch (IllegalArgumentException e) {
+            return "некорректный URI";
+        }
+        String scheme = uri.getScheme();
+        if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) {
+            return "схема \"" + scheme + "\" не проверяется";
+        }
+        if (uri.getHost() == null) {
+            return "host отсутствует";
+        }
+        if (!props.getScan().isAllowPrivateLinkChecks() && isPrivateAddress(uri.getHost())) {
+            return "loopback/приватный адрес заблокирован (app.scan.allow-private-link-checks=false)";
+        }
+        return null;
     }
 
     static String withoutFragment(String href) {
@@ -140,11 +190,13 @@ public class LinkChecker {
     }
 
     private static boolean isPrivate(InetAddress address) {
-        if (address.isLoopbackAddress() || address.isSiteLocalAddress() || address.isLinkLocalAddress()) {
+        if (address.isLoopbackAddress() || address.isAnyLocalAddress()
+                || address.isSiteLocalAddress() || address.isLinkLocalAddress()
+                || address.isMulticastAddress()) {
             return true;
         }
-        // IPv6 unique-local fc00::/7
-        return address instanceof Inet6Address v6 && (v6.getAddress()[0] & 0xFC) == 0xFC;
+        // IPv6 unique-local fc00::/7 (fc и fd)
+        return address instanceof Inet6Address v6 && (v6.getAddress()[0] & 0xFE) == 0xFC;
     }
 
     private static String describe(Throwable e) {

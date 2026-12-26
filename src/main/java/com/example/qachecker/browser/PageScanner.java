@@ -89,6 +89,10 @@ public class PageScanner {
                 if (al && al.trim()) return collapse(al).slice(0, 80);
                 const lb = labelledByText(el);
                 if (lb) return lb.slice(0, 80);
+                if (el.labels && el.labels.length) {
+                  const lt = collapse(el.labels[0].textContent);
+                  if (lt) return lt.slice(0, 80);
+                }
                 const tag = el.tagName;
                 if ((tag === 'INPUT' || tag === 'TEXTAREA')) {
                   const ph = el.getAttribute('placeholder');
@@ -151,8 +155,9 @@ public class PageScanner {
                 const href = a.getAttribute('href') || '';
                 if (!href || /^(javascript:|mailto:|tel:|#)/.test(href)) continue;
                 const absHref = abs(href);
-                if (seen.has(absHref)) continue;
-                seen.add(absHref);
+                const dedupeKey = absHref.split('#')[0];
+                if (seen.has(dedupeKey)) continue;
+                seen.add(dedupeKey);
                 links.push({ href: absHref, text: collapse(a.textContent).slice(0, 80) });
               }
               const labelOf = (el) => {
@@ -228,6 +233,16 @@ public class PageScanner {
         List<ConsoleEntry> console = new CopyOnWriteArrayList<>();
         List<NetworkEntry> network = new CopyOnWriteArrayList<>();
 
+        String title;
+        String finalUrl;
+        String treeJson;
+        List<ImageInfo> images;
+        List<LinkInfo> links;
+        List<FormInfo> forms;
+        List<FieldInfo> inputs;
+        Path desktop;
+        Path mobile;
+
         try (BrowserContext context = browser.newContext(new Browser.NewContextOptions()
                 .setViewportSize(new ViewportSize(props.getBrowser().getViewportWidth(),
                         props.getBrowser().getViewportHeight())))) {
@@ -253,21 +268,21 @@ public class PageScanner {
                 // страница не успокоилась за settle-budget — это не ошибка, а данные для аудита
             }
 
-            String title = page.title();
-            String finalUrl = page.url();
+            title = page.title();
+            finalUrl = page.url();
 
             JsonNode collected = objectMapper.readTree((String) page.evaluate(COLLECT_JS));
-            List<ImageInfo> images = parseImages(collected.path("images"));
-            List<LinkInfo> links = parseLinks(collected.path("links"));
-            List<FormInfo> forms = parseForms(collected.path("forms"));
-            List<FieldInfo> inputs = parseFields(collected.path("inputs"));
-            String treeJson = collected.hasNonNull("tree") ? collected.get("tree").toString() : null;
+            images = parseImages(collected.path("images"));
+            links = parseLinks(collected.path("links"));
+            forms = parseForms(collected.path("forms"));
+            inputs = parseFields(collected.path("inputs"));
+            treeJson = collected.hasNonNull("tree") ? collected.get("tree").toString() : null;
 
             long ts = System.currentTimeMillis();
-            Path desktop = screenshotsDir.resolve("scan-" + ts + "-desktop.png");
+            desktop = screenshotsDir.resolve("scan-" + ts + "-desktop.png");
             page.screenshot(new Page.ScreenshotOptions().setPath(desktop));
 
-            Path mobile = screenshotsDir.resolve("scan-" + ts + "-mobile.png");
+            mobile = screenshotsDir.resolve("scan-" + ts + "-mobile.png");
             try (BrowserContext mobileCtx = browser.newContext(new Browser.NewContextOptions()
                     .setViewportSize(new ViewportSize(props.getBrowser().getMobileViewportWidth(),
                             props.getBrowser().getMobileViewportHeight())))) {
@@ -283,13 +298,14 @@ public class PageScanner {
                 }
                 mobilePage.screenshot(new Page.ScreenshotOptions().setPath(mobile));
             }
-
-            List<LinkInfo> checkedLinks = linkChecker.check(links);
-            long durationMs = (System.nanoTime() - start) / 1_000_000;
-
-            return new PageScanResult(url, finalUrl, title, durationMs, console, network, images, checkedLinks,
-                    forms, inputs, treeJson, desktop.toString(), mobile.toString());
         }
+
+        // контекст уже закрыт — живость ссылок проверяем на чистом Playwright
+        List<LinkInfo> checkedLinks = linkChecker.check(links);
+        long durationMs = (System.nanoTime() - start) / 1_000_000;
+
+        return new PageScanResult(url, finalUrl, title, durationMs, console, network, images, checkedLinks,
+                forms, inputs, treeJson, desktop.toString(), mobile.toString());
     }
 
     private static List<ImageInfo> parseImages(JsonNode array) {

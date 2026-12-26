@@ -45,6 +45,74 @@ class LinkCheckerTest {
     }
 
     @Test
+    void anyLocalAddressBlockedByDefault() {
+        LinkChecker checker = new LinkChecker(props);
+
+        List<LinkInfo> result = checker
+                .check(List.of(new LinkInfo("http://0.0.0.0/any", "a", null, null)));
+
+        assertEquals(1, result.size());
+        assertNull(result.get(0).status(), "0.0.0.0 (any-local) должен блокироваться");
+        assertTrue(result.get(0).statusText().contains("приватный"));
+    }
+
+    @Test
+    void queryParametersArePreserved() throws Exception {
+        List<String> requests = new CopyOnWriteArrayList<>();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/page", exchange -> {
+            requests.add(exchange.getRequestMethod() + " " + exchange.getRequestURI().getPath()
+                    + "?" + exchange.getRequestURI().getQuery());
+            exchange.sendResponseHeaders(200, 2);
+            exchange.getResponseBody().write("ok".getBytes());
+            exchange.getResponseBody().close();
+        });
+        server.start();
+        try {
+            props.getScan().setAllowPrivateLinkChecks(true);
+            LinkChecker checker = new LinkChecker(props);
+            int port = server.getAddress().getPort();
+
+            List<LinkInfo> result = checker.check(
+                    List.of(new LinkInfo("http://127.0.0.1:" + port + "/page?x=1", "p", null, null)));
+
+            assertEquals(200, result.get(0).status());
+            assertTrue(requests.stream().anyMatch(r -> r.contains("/page?x=1")),
+                    "query-параметры должны сохраниться, но было: " + requests);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void redirect302ToLoopbackIsFollowed() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        int port = server.getAddress().getPort();
+        server.createContext("/redirect", exchange -> {
+            exchange.getResponseHeaders().add("Location", "http://127.0.0.1:" + port + "/final");
+            exchange.sendResponseHeaders(302, -1);
+        });
+        server.createContext("/final", exchange -> {
+            exchange.sendResponseHeaders(200, 2);
+            exchange.getResponseBody().write("ok".getBytes());
+            exchange.getResponseBody().close();
+        });
+        server.start();
+        try {
+            props.getScan().setAllowPrivateLinkChecks(true);
+            LinkChecker checker = new LinkChecker(props);
+
+            List<LinkInfo> result = checker.check(
+                    List.of(new LinkInfo("http://127.0.0.1:" + port + "/redirect", "r", null, null)));
+
+            assertEquals(1, result.size());
+            assertEquals(200, result.get(0).status(), "редирект 302 должен отследиться до 200");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
     void fragmentStrippedHeadFallsBackToGetAndUserAgentSent() throws Exception {
         List<String> requests = new CopyOnWriteArrayList<>();
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
