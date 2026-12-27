@@ -11,6 +11,7 @@
     <p class="subtitle">local-first QA checker: Playwright + AI checklist</p>
 </header>
 <main>
+    <div class="flash flash-error" th:if="${error}" th:text="${error}">ошибка</div>
     <section class="card">
         <h2>Добавить цель</h2>
         <form method="post" action="/ui/targets" class="row">
@@ -29,8 +30,9 @@
             <tr>
                 <th>#</th>
                 <th>Источник</th>
-                <th>Адрес</th>
+                <th>Название / адрес</th>
                 <th>Статус</th>
+                <th></th>
                 <th></th>
             </tr>
             </thead>
@@ -44,7 +46,7 @@
                 </td>
                 <td>
                     <a th:href="@{/targets/{id}(id=${target.id})}"
-                       th:text="${target.url} ?: ${target.artifactPath}">адрес</a>
+                       th:text="${target.title ?: target.url ?: target.artifactPath}">адрес</a>
                 </td>
                 <td>
                     <span class="status"
@@ -52,6 +54,12 @@
                           th:text="${target.scanStatus}">NEW</span>
                 </td>
                 <td><a th:href="@{/targets/{id}(id=${target.id})}">открыть →</a></td>
+                <td>
+                    <form method="post" th:action="@{/ui/targets/{id}/delete(id=${target.id})}"
+                          onsubmit="return confirm('Удалить цель и все её данные?');">
+                        <button type="submit" class="danger" title="удалить цель">✕</button>
+                    </form>
+                </td>
             </tr>
             </tbody>
         </table>

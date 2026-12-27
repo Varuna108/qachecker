@@ -9,19 +9,92 @@
 <body>
 <header>
     <a href="/">← все цели</a>
-    <h1 th:text="${target.title} ?: ('Цель #' + ${target.id})">Цель</h1>
+    <h1 th:text="${target.title ?: target.url} ?: ('Цель #' + ${target.id})">Цель</h1>
     <p class="subtitle">
         <span th:text="${target.sourceType}">URL</span> ·
-        <span th:text="${target.url} ?: ${target.artifactPath}">адрес</span> ·
+        <span th:text="${target.url ?: target.title ?: target.artifactPath}">адрес</span> ·
         статус: <strong th:text="${target.scanStatus}">NEW</strong>
         <span th:if="${target.lastScannedAt}"> · сканировалась: <span th:text="${target.lastScannedAt}">—</span></span>
     </p>
+    <p class="subtitle" th:if="${target.lastError}">
+        последняя ошибка: <span th:text="${target.lastError}">—</span>
+    </p>
 </header>
 <main>
-    <section class="card">
-        <form method="post" th:action="@{/ui/targets/{id}/scan(id=${target.id})}">
+    <div class="flash flash-error" th:if="${error}" th:text="${error}">ошибка</div>
+    <section class="card target-actions">
+        <form method="post" th:action="@{/ui/targets/{id}/scan(id=${target.id})}" class="scan-form">
             <button type="submit" class="primary">Сканировать (снапшот + аудит без ИИ)</button>
         </form>
+        <form method="post" th:action="@{/ui/targets/{id}/delete(id=${target.id})}"
+              onsubmit="return confirm('Удалить цель и все её данные (снапшоты, чек-лист, прогоны)?');">
+            <button type="submit" class="danger">Удалить цель</button>
+        </form>
+    </section>
+    <section class="card" th:if="${snapshot}">
+        <h2>Скриншоты последнего сканирования</h2>
+        <div class="screenshots">
+            <figure th:if="${snapshot.screenshotPath}">
+                <figcaption>Desktop <span th:text="${snapshot.viewport}">1280x800</span></figcaption>
+                <img th:src="@{'/artifacts/' + ${snapshot.screenshotPath}}" alt="desktop-скриншот">
+            </figure>
+            <figure th:if="${snapshot.mobileScreenshotPath}">
+                <figcaption>Mobile <span th:text="${snapshot.mobileViewport}">390x844</span></figcaption>
+                <img th:src="@{'/artifacts/' + ${snapshot.mobileScreenshotPath}}" alt="mobile-скриншот">
+            </figure>
+        </div>
+        <p class="meta muted">
+            final URL: <span th:text="${snapshot.finalUrl} ?: '—'">—</span> ·
+            длительность: <span th:text="${snapshot.durationMs} ?: '—'">—</span> мс ·
+            заголовок: <span th:text="${snapshot.pageTitle} ?: '—'">—</span>
+        </p>
+    </section>
+    <section class="card" th:if="${findings}">
+        <h2>Находки аудита <span class="muted" th:text="'(' + ${#lists.size(findings)} + ')'">(0)</span></h2>
+        <table th:unless="${#lists.isEmpty(findings)}">
+            <thead>
+            <tr>
+                <th>Важность</th>
+                <th>Категория</th>
+                <th>Правило</th>
+                <th>Что нашли</th>
+                <th>Улика</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr th:each="finding : ${findings}">
+                <td>
+                    <span class="badge"
+                          th:classappend="'badge-sev-' + ${#strings.toLowerCase(finding.severity)}"
+                          th:text="${finding.severity}">ERROR</span>
+                </td>
+                <td th:text="${finding.category}">CONSOLE</td>
+                <td><code th:text="${finding.ruleKey}">rule</code></td>
+                <td>
+                    <strong th:text="${finding.title}">title</strong>
+                    <div class="muted" th:text="${finding.message}">message</div>
+                    <div class="muted" th:if="${finding.truncatedCount > 0}"
+                         th:text="'…показано 10, ещё ' + ${finding.truncatedCount}">truncated</div>
+                </td>
+                <td>
+                    <details th:if="${finding.evidenceJson}">
+                        <summary>evidence</summary>
+                        <pre th:text="${finding.evidenceJson}">[]</pre>
+                    </details>
+                </td>
+            </tr>
+            </tbody>
+        </table>
+        <p th:if="${#lists.isEmpty(findings)}" class="empty">
+            Аудит ничего не нашёл — страница чистая.
+        </p>
+    </section>
+    <section class="card" th:if="${ariaTree}">
+        <h2>ARIA-дерево (JSON)</h2>
+        <details class="json-viewer">
+            <summary>показать / скрыть</summary>
+            <pre th:text="${ariaTree}">…</pre>
+        </details>
     </section>
     <section class="card">
         <h2>Чек-лист <span class="muted" th:text="'(' + ${#lists.size(checklist)} + ')'">(0)</span></h2>
@@ -39,13 +112,8 @@
             <tbody>
             <tr th:each="item : ${checklist}">
                 <td>
-                    <form method="post"
-                          th:id="|toggle-${item.id}|"
-                          th:action="@{/ui/checklist-items/{id}/enabled(id=${item.id})}">
-                        <input type="hidden" name="enabled" th:id="|enabled-${item.id}|" th:value="${item.enabled}">
-                        <input type="checkbox" th:checked="${item.enabled}" class="toggle"
-                               th:attr="data-form=|toggle-${item.id}|">
-                    </form>
+                    <input type="checkbox" th:checked="${item.enabled}" class="toggle"
+                           th:attr="data-item-id=${item.id}" title="включено в прогон">
                 </td>
                 <td th:text="${item.title}">Проверка</td>
                 <td th:text="${item.category}">CATEGORY</td>

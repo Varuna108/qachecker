@@ -44,6 +44,7 @@ public class BrokenLinksRule implements AuditRule {
                 unreachable ? "Недостижимая ссылка" : "Битая ссылка",
                 message,
                 "Все ссылки страницы отвечают успешным кодом",
-                link.href());
+                List.of(link.href()),
+                0);
     }
 }

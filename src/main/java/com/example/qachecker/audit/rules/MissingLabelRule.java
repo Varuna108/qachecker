@@ -32,13 +32,28 @@ public class MissingLabelRule implements AuditRule {
     }
 
     private AuditFinding toFinding(FieldInfo field) {
-        String locator = field.id().isBlank() ? field.name() : "#" + field.id();
+        String locator = locatorOf(field);
         return new AuditFinding(
                 key(), AuditSeverity.WARNING, AuditCategory.ACCESSIBILITY,
                 "Поле без label",
                 "Поле <" + field.tag() + " type=\"" + field.type() + "\"> (" + locator
                         + ") не имеет label или placeholder",
                 "У всех полей формы есть label или placeholder",
-                locator);
+                List.of(locator),
+                0);
+    }
+
+    /**
+     * Локатор поля: #id, затем name, в крайнем случае tag+type — локатор
+     * никогда не бывает пустым.
+     */
+    private static String locatorOf(FieldInfo field) {
+        if (!field.id().isBlank()) {
+            return "#" + field.id();
+        }
+        if (!field.name().isBlank()) {
+            return field.name();
+        }
+        return field.tag() + "[type=\"" + field.type() + "\"]";
     }
 }

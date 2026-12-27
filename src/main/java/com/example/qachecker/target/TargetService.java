@@ -53,6 +53,14 @@ public class TargetService {
         return repository.findById(id).orElseThrow(() -> new TargetNotFoundException(id));
     }
 
+    /**
+     * Удаляет цель; снапшоты, чек-лист и прогоны уходят каскадом.
+     */
+    public void delete(long id) {
+        require(id);
+        repository.delete(id);
+    }
+
     private static String normalizeUrl(String url) {
         URI uri;
         try {

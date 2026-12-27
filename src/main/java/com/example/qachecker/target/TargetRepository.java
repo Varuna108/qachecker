@@ -2,8 +2,8 @@ package com.example.qachecker.target;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -17,7 +17,8 @@ import org.springframework.stereotype.Repository;
 public class TargetRepository {
 
     private static final String COLUMNS = """
-            id, source_type, url, title, artifact_path, sha256, scan_status, last_scanned_at, created_at
+            id, source_type, url, title, artifact_path, sha256, scan_status,
+            last_scanned_at, last_attempt_at, last_error, created_at
             """;
 
     private static final RowMapper<Target> MAPPER = TargetRepository::mapRow;
@@ -45,19 +46,35 @@ public class TargetRepository {
     }
 
     public List<Target> findAll() {
-        return jdbc.query("select " + COLUMNS.strip() + " from targets order by created_at desc", MAPPER);
+        return jdbc.query("select " + COLUMNS.strip() + " from targets order by created_at desc, id desc", MAPPER);
     }
 
     public void markScanned(long id, String title) {
         jdbc.update("""
                 update targets
-                set scan_status = 'SCANNED', last_scanned_at = now(), title = coalesce(?, title)
+                set scan_status = 'SCANNED',
+                    last_scanned_at = now(),
+                    last_attempt_at = now(),
+                    last_error = null,
+                    title = coalesce(nullif(?, ''), title)
                 where id = ?
                 """, title, id);
     }
 
-    public void markFailed(long id) {
-        jdbc.update("update targets set scan_status = 'FAILED', last_scanned_at = now() where id = ?", id);
+    /**
+     * Фиксирует неудачную попытку; last_scanned_at не трогает — это дата
+     * последнего УДАЧНОГО сканирования.
+     */
+    public void markFailed(long id, String error) {
+        jdbc.update("""
+                update targets
+                set scan_status = 'FAILED', last_attempt_at = now(), last_error = ?
+                where id = ?
+                """, error, id);
+    }
+
+    public void delete(long id) {
+        jdbc.update("delete from targets where id = ?", id);
     }
 
     private Optional<Target> findBy(String predicate, Object argument) {
@@ -76,11 +93,13 @@ public class TargetRepository {
                 rs.getString("sha256"),
                 ScanStatus.valueOf(rs.getString("scan_status")),
                 instant(rs, "last_scanned_at"),
+                instant(rs, "last_attempt_at"),
+                rs.getString("last_error"),
                 instant(rs, "created_at"));
     }
 
     private static Instant instant(ResultSet rs, String column) throws SQLException {
-        Timestamp timestamp = rs.getTimestamp(column);
-        return timestamp == null ? null : timestamp.toInstant();
+        OffsetDateTime value = rs.getObject(column, OffsetDateTime.class);
+        return value == null ? null : value.toInstant();
     }
 }

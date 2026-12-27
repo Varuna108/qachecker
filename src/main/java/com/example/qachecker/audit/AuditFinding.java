@@ -1,8 +1,11 @@
 package com.example.qachecker.audit;
 
+import java.util.List;
+
 /**
- * Одна находка правила аудита. Каждая находка становится
- * пунктом чек-листа с origin=AUTO.
+ * Одна находка правила аудита. Каждая находка становится пунктом чек-листа
+ * с origin=AUTO и строкой в audit_findings. evidence — список строк
+ * (улика), сериализуется в jsonb.
  */
 public record AuditFinding(
         String rule,
@@ -11,5 +14,6 @@ public record AuditFinding(
         String title,
         String message,
         String expectedResult,
-        String evidence) {
+        List<String> evidence,
+        int truncatedCount) {
 }

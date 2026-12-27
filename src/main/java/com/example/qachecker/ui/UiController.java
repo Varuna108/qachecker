@@ -1,8 +1,13 @@
 package com.example.qachecker.ui;
 
+import com.example.qachecker.audit.AuditFindingRepository;
 import com.example.qachecker.checklist.ChecklistService;
 import com.example.qachecker.scan.ScanService;
+import com.example.qachecker.scan.Snapshot;
+import com.example.qachecker.scan.SnapshotRepository;
 import com.example.qachecker.target.TargetService;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -22,13 +27,22 @@ public class UiController {
     private final TargetService targetService;
     private final ChecklistService checklistService;
     private final ScanService scanService;
+    private final SnapshotRepository snapshotRepository;
+    private final AuditFindingRepository auditFindingRepository;
+    private final ObjectMapper objectMapper;
 
     public UiController(TargetService targetService,
             ChecklistService checklistService,
-            ScanService scanService) {
+            ScanService scanService,
+            SnapshotRepository snapshotRepository,
+            AuditFindingRepository auditFindingRepository,
+            ObjectMapper objectMapper) {
         this.targetService = targetService;
         this.checklistService = checklistService;
         this.scanService = scanService;
+        this.snapshotRepository = snapshotRepository;
+        this.auditFindingRepository = auditFindingRepository;
+        this.objectMapper = objectMapper;
     }
 
     @GetMapping("/")
@@ -55,10 +69,22 @@ public class UiController {
         return "redirect:/targets/" + id;
     }
 
+    @PostMapping("/ui/targets/{id}/delete")
+    public String deleteTarget(@PathVariable long id) {
+        targetService.delete(id);
+        return "redirect:/";
+    }
+
     @GetMapping("/targets/{id}")
     public String target(@PathVariable long id, Model model) {
         model.addAttribute("target", targetService.require(id));
         model.addAttribute("checklist", checklistService.list(id));
+        Snapshot snapshot = snapshotRepository.findLatest(id).orElse(null);
+        model.addAttribute("snapshot", snapshot);
+        if (snapshot != null) {
+            model.addAttribute("findings", auditFindingRepository.findBySnapshot(snapshot.id()));
+            model.addAttribute("ariaTree", prettyAria(snapshot.ariaTreeJson()));
+        }
         return "target";
     }
 
@@ -70,17 +96,25 @@ public class UiController {
         return "redirect:/targets/" + targetId;
     }
 
-    @PostMapping("/ui/checklist-items/{itemId}/enabled")
-    public String toggle(@PathVariable long itemId, @RequestParam boolean enabled) {
-        long targetId = checklistService.require(itemId).targetId();
-        checklistService.patch(itemId, enabled, null, null);
-        return "redirect:/targets/" + targetId;
-    }
-
     @PostMapping("/ui/checklist-items/{itemId}/delete")
-    public String delete(@PathVariable long itemId) {
+    public String deleteItem(@PathVariable long itemId) {
         long targetId = checklistService.require(itemId).targetId();
         checklistService.remove(itemId);
         return "redirect:/targets/" + targetId;
+    }
+
+    /**
+     * ARIA-дерево для просмотра в UI: pretty-print, при сбое — как есть.
+     */
+    private String prettyAria(String ariaTreeJson) {
+        if (ariaTreeJson == null || ariaTreeJson.isBlank()) {
+            return null;
+        }
+        try {
+            return objectMapper.writerWithDefaultPrettyPrinter()
+                    .writeValueAsString(objectMapper.readTree(ariaTreeJson));
+        } catch (JsonProcessingException e) {
+            return ariaTreeJson;
+        }
     }
 }

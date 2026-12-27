@@ -27,7 +27,8 @@ public record PageScanResult(
     public record NetworkEntry(String url, String method, String resourceType, int status, String failure) {
     }
 
-    public record ImageInfo(String src, int naturalWidth, int naturalHeight, boolean complete, boolean hasAlt) {
+    public record ImageInfo(String src, int naturalWidth, int naturalHeight, boolean complete, boolean hasAlt,
+            boolean lazy, boolean ariaHidden) {
     }
 
     public record LinkInfo(String href, String text, Integer status, String statusText) {

@@ -30,6 +30,7 @@ public class TitleRule implements AuditRule {
                 "Пустой title страницы",
                 "Элемент <title> пуст или отсутствует",
                 "У страницы есть непустой <title>",
-                null));
+                List.of(),
+                0));
     }
 }

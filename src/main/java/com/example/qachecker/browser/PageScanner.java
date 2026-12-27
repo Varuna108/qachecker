@@ -147,7 +147,10 @@ public class PageScanner {
                   naturalWidth: img.naturalWidth,
                   naturalHeight: img.naturalHeight,
                   complete: img.complete,
-                  hasAlt: img.getAttribute('alt') !== null
+                  hasAlt: img.getAttribute('alt') !== null,
+                  lazy: (img.getAttribute('loading') || '').toLowerCase() === 'lazy',
+                  ariaHidden: img.getAttribute('aria-hidden') === 'true'
+                    || img.getAttribute('role') === 'presentation'
                 });
               }
               const seen = new Set();
@@ -316,7 +319,9 @@ public class PageScanner {
                     n.path("naturalWidth").asInt(0),
                     n.path("naturalHeight").asInt(0),
                     n.path("complete").asBoolean(false),
-                    n.path("hasAlt").asBoolean(false)));
+                    n.path("hasAlt").asBoolean(false),
+                    n.path("lazy").asBoolean(false),
+                    n.path("ariaHidden").asBoolean(false)));
         }
         return out;
     }

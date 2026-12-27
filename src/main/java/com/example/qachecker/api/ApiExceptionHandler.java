@@ -4,15 +4,20 @@ import com.example.qachecker.checklist.ChecklistItemNotFoundException;
 import com.example.qachecker.scan.ScanFailedException;
 import com.example.qachecker.target.InvalidTargetException;
 import com.example.qachecker.target.TargetNotFoundException;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.bind.annotation.RestController;
 
 /**
  * Единая обработка ошибок REST-слоя в ProblemDetail (RFC 9457).
+ * Ограничена контроллерами @RestController, чтобы проигрывать UI-обработчику
+ * ({@link com.example.qachecker.ui.UiExceptionHandler}) на REST-хендлерах.
  */
-@RestControllerAdvice
+@RestControllerAdvice(annotations = RestController.class)
+@Order(0)
 public class ApiExceptionHandler {
 
     @ExceptionHandler({TargetNotFoundException.class, ChecklistItemNotFoundException.class})
