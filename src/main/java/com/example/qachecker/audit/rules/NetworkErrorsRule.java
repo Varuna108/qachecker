@@ -50,7 +50,7 @@ public class NetworkErrorsRule implements AuditRule {
         }
         if (!authLikeErrors.isEmpty()) {
             findings.add(toFinding(AUTH_KEY, AuditSeverity.WARNING, authLikeErrors,
-                    "Ошибы 401/403/429 (авторизация или лимит)",
+                    "Ошибки 401/403/429 (авторизация или лимит)",
                     authLikeErrors.size() + " ответов 401/403/429 — возможно, нужна авторизация или сработал rate-limit",
                     "Нет ответов 401/403/429 при загрузке страницы"));
         }

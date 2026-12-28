@@ -1,4 +1,5 @@
-// Чек-лист: toggle пункта через fetch PATCH с откатом при ошибке.
+// Чек-лист: toggle пункта через fetch PATCH. Чекбокс блокируется на время
+// запроса; при ошибке — откат состояния и заметное сообщение (баннер над main).
 document.addEventListener('change', function (event) {
     var checkbox = event.target;
     if (!checkbox.classList.contains('toggle')) {
@@ -9,6 +10,7 @@ document.addEventListener('change', function (event) {
         return;
     }
     var previous = !checkbox.checked;
+    checkbox.disabled = true;
     fetch('/api/checklist-items/' + itemId, {
         method: 'PATCH',
         headers: {'Content-Type': 'application/json'},
@@ -18,9 +20,10 @@ document.addEventListener('change', function (event) {
             throw new Error('HTTP ' + response.status);
         }
     }).catch(function (error) {
-        // откат: возвращаем чекбокус и подсказываем, что не удалось
         checkbox.checked = previous;
-        checkbox.title = 'не удалось переключить: ' + error.message;
+        showToggleError('Не удалось переключить пункт чек-листа: ' + error.message);
+    }).finally(function () {
+        checkbox.disabled = false;
     });
 });
 
@@ -36,3 +39,19 @@ document.addEventListener('submit', function (event) {
         button.textContent = 'Сканирование…';
     }
 });
+
+// Заметный баннер ошибки над содержимым main (один на страницу).
+function showToggleError(message) {
+    var main = document.querySelector('main');
+    if (main === null) {
+        return;
+    }
+    var banner = document.getElementById('toggle-error');
+    if (banner === null) {
+        banner = document.createElement('div');
+        banner.id = 'toggle-error';
+        banner.className = 'flash flash-error';
+        main.insertBefore(banner, main.firstChild);
+    }
+    banner.textContent = message;
+}

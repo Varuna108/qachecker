@@ -142,6 +142,7 @@ public class PageScanner {
               const forms = [];
               const inputs = [];
               for (const img of document.images) {
+                const imgRole = (img.getAttribute('role') || '').trim().toLowerCase();
                 images.push({
                   src: img.currentSrc || img.src || '',
                   naturalWidth: img.naturalWidth,
@@ -150,7 +151,7 @@ public class PageScanner {
                   hasAlt: img.getAttribute('alt') !== null,
                   lazy: (img.getAttribute('loading') || '').toLowerCase() === 'lazy',
                   ariaHidden: img.getAttribute('aria-hidden') === 'true'
-                    || img.getAttribute('role') === 'presentation'
+                    || imgRole === 'presentation' || imgRole === 'none'
                 });
               }
               const seen = new Set();

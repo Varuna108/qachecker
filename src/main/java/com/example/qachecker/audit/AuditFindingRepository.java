@@ -9,7 +9,8 @@ import org.springframework.stereotype.Repository;
 
 /**
  * JDBC-хранилище находок аудита, привязанных к снапшоту. evidence сериализуется
- * в jsonb, категория хранится нижним регистром имени enum.
+ * в jsonb, категория хранится нижним регистром имени enum; при чтении evidence
+ * отдаётся pretty-print для просмотра в UI.
  */
 @Repository
 public class AuditFindingRepository {
@@ -50,12 +51,24 @@ public class AuditFindingRepository {
                         AuditCategory.valueOf(rs.getString("category").toUpperCase(Locale.ROOT)),
                         rs.getString("title"),
                         rs.getString("message"),
-                        rs.getString("evidence"),
+                        prettyEvidence(rs.getString("evidence")),
                         rs.getInt("truncated_count")), snapshotId);
     }
 
     private static String categoryKey(AuditCategory category) {
         return category.name().toLowerCase(Locale.ROOT);
+    }
+
+    private String prettyEvidence(String evidenceJson) {
+        if (evidenceJson == null || evidenceJson.isBlank()) {
+            return evidenceJson;
+        }
+        try {
+            return objectMapper.writerWithDefaultPrettyPrinter()
+                    .writeValueAsString(objectMapper.readTree(evidenceJson));
+        } catch (JsonProcessingException e) {
+            return evidenceJson;
+        }
     }
 
     private String evidenceJson(List<String> evidence) {

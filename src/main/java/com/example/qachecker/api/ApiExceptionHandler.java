@@ -13,8 +13,9 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * Единая обработка ошибок REST-слоя в ProblemDetail (RFC 9457).
- * Ограничена контроллерами @RestController, чтобы проигрывать UI-обработчику
- * ({@link com.example.qachecker.ui.UiExceptionHandler}) на REST-хендлерах.
+ * Ограничена контроллерами @RestController и стоит перед UI-обработчиком
+ * ({@link com.example.qachecker.ui.UiExceptionHandler}): на REST-хендлерах
+ * выигрывает ProblemDetail, на UI — flash + redirect.
  */
 @RestControllerAdvice(annotations = RestController.class)
 @Order(0)

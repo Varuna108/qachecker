@@ -6,15 +6,20 @@ import com.example.qachecker.audit.AuditRule;
 import com.example.qachecker.audit.AuditSeverity;
 import com.example.qachecker.browser.PageScanResult;
 import com.example.qachecker.browser.PageScanResult.LinkInfo;
+import java.util.ArrayList;
 import java.util.List;
 import org.springframework.stereotype.Component;
 
 /**
  * Битые ссылки (HTTP 4xx/5xx) и недостижимые (ошибка сети/таймаут).
+ * У групп разные ключи, чтобы заголовки AUTO-пунктов не перезаписывали
+ * друг друга на каждом скане.
  */
 @Component
 public class BrokenLinksRule implements AuditRule {
 
+    /** Ключ группы недостижимых ссылок; отдельный ключ — отдельный AUTO-пункт. */
+    static final String UNREACHABLE_KEY = "unreachable-links";
     private static final int LIMIT = 20;
 
     @Override
@@ -24,11 +29,16 @@ public class BrokenLinksRule implements AuditRule {
 
     @Override
     public List<AuditFinding> evaluate(PageScanResult scan) {
-        return scan.links().stream()
-                .filter(link -> link.status() != null && (link.status() >= 400 || link.status() == -1))
+        List<AuditFinding> findings = new ArrayList<>();
+        scan.links().stream()
+                .filter(link -> link.status() != null && link.status() >= 400)
                 .limit(LIMIT)
-                .map(this::toFinding)
-                .toList();
+                .forEach(link -> findings.add(toFinding(link)));
+        scan.links().stream()
+                .filter(link -> link.status() != null && link.status() == -1)
+                .limit(LIMIT)
+                .forEach(link -> findings.add(toFinding(link)));
+        return findings;
     }
 
     private AuditFinding toFinding(LinkInfo link) {
@@ -38,7 +48,7 @@ public class BrokenLinksRule implements AuditRule {
                 ? "Ссылка " + label + " недоступна: " + link.statusText()
                 : "Ссылка " + label + " вернула HTTP " + link.status();
         return new AuditFinding(
-                key(),
+                unreachable ? UNREACHABLE_KEY : key(),
                 unreachable ? AuditSeverity.WARNING : AuditSeverity.ERROR,
                 AuditCategory.LINKS,
                 unreachable ? "Недостижимая ссылка" : "Битая ссылка",

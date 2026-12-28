@@ -29,10 +29,12 @@ public class ChecklistService {
     }
 
     /**
-     * Пересобирает AUTO-пункты цели из находок аудита. Существующие AUTO-пункты
-     * сохраняются по check_key (вместе с своими sort_order и связями в
-     * cached_steps/step_results); новым выдаётся следующий sort_order;
-     * устаревшие (правило больше ничего не нашло) удаляются.
+     * Пересобирает AUTO-пункты цели из находок аудита. Ровно один пункт на
+     * check_key: существующие сохраняются (вместе со своими sort_order и
+     * связями в cached_steps/step_results), новым выдаётся следующий
+     * sort_order, устаревшие (правило больше ничего не нашло) и дубликаторы
+     * одного ключа удаляются. Повторные ключи в цикле находок пропускаются —
+     * пункт уже создан/обновлён первой находкой.
      */
     @Transactional
     public void regenerateAuto(long targetId, List<AuditFinding> findings) {
@@ -50,8 +52,13 @@ public class ChecklistService {
         int nextOrder = repository.nextSortOrder(targetId);
         Set<String> seenKeys = new HashSet<>();
         for (AuditFinding finding : findings) {
-            seenKeys.add(finding.rule());
-            ChecklistItem existing = byKey.get(finding.rule());
+            String rule = finding.rule();
+            if (seenKeys.contains(rule)) {
+                // повторный ключ — пункт уже создан/обновлён первой находкой
+                continue;
+            }
+            seenKeys.add(rule);
+            ChecklistItem existing = byKey.get(rule);
             String category = normalizeCategory(finding.category().name());
             if (existing != null) {
                 if (!existing.title().equals(finding.title())
@@ -60,13 +67,12 @@ public class ChecklistService {
                     repository.updateContent(existing.id(), category, finding.title(), finding.expectedResult());
                 }
             } else {
-                repository.insert(targetId, ChecklistOrigin.AUTO, category, finding.title(),
-                        finding.expectedResult(), finding.rule(), nextOrder++);
+                byKey.put(rule, repository.insert(targetId, ChecklistOrigin.AUTO, category,
+                        finding.title(), finding.expectedResult(), rule, nextOrder++));
             }
         }
         for (ChecklistItem item : existingAuto) {
-            if (!seenKeys.contains(item.checkKey())
-                    && byKey.get(item.checkKey()) == item) {
+            if (!seenKeys.contains(item.checkKey())) {
                 repository.delete(item.id());
             }
         }

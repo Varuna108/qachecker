@@ -36,11 +36,15 @@
         <div class="screenshots">
             <figure th:if="${snapshot.screenshotPath}">
                 <figcaption>Desktop <span th:text="${snapshot.viewport}">1280x800</span></figcaption>
-                <img th:src="@{'/artifacts/' + ${snapshot.screenshotPath}}" alt="desktop-скриншот">
+                <a th:href="@{'/artifacts/' + ${snapshot.screenshotPath}}" target="_blank">
+                    <img th:src="@{'/artifacts/' + ${snapshot.screenshotPath}}" alt="desktop-скриншот">
+                </a>
             </figure>
             <figure th:if="${snapshot.mobileScreenshotPath}">
                 <figcaption>Mobile <span th:text="${snapshot.mobileViewport}">390x844</span></figcaption>
-                <img th:src="@{'/artifacts/' + ${snapshot.mobileScreenshotPath}}" alt="mobile-скриншот">
+                <a th:href="@{'/artifacts/' + ${snapshot.mobileScreenshotPath}}" target="_blank">
+                    <img th:src="@{'/artifacts/' + ${snapshot.mobileScreenshotPath}}" alt="mobile-скриншот">
+                </a>
             </figure>
         </div>
         <p class="meta muted">
@@ -74,7 +78,7 @@
                     <strong th:text="${finding.title}">title</strong>
                     <div class="muted" th:text="${finding.message}">message</div>
                     <div class="muted" th:if="${finding.truncatedCount > 0}"
-                         th:text="'…показано 10, ещё ' + ${finding.truncatedCount}">truncated</div>
+                         th:text="'…ещё ' + ${finding.truncatedCount}">truncated</div>
                 </td>
                 <td>
                     <details th:if="${finding.evidenceJson}">

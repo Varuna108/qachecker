@@ -10,8 +10,9 @@ import org.springframework.stereotype.Component;
 
 /**
  * Изображения, которые не загрузились или имеют нулевые размеры.
- * Lazy-грузящиеся (могут ещё не догружаться) и декоративные (aria-hidden/
- * presentation) пропускаются.
+ * Lazy-грузящиеся (могут ещё не догружаться) пропускаются; декоративные
+ * (aria-hidden/presentation/none) намеренно не отсеиваются — битая картинка
+ * остаётся битой даже если спрятана.
  */
 @Component
 public class BrokenImagesRule implements AuditRule {
@@ -29,7 +30,6 @@ public class BrokenImagesRule implements AuditRule {
                 .filter(image -> !image.src().isBlank())
                 .filter(image -> !image.complete() || image.naturalWidth() == 0)
                 .filter(image -> !image.lazy())
-                .filter(image -> !image.ariaHidden())
                 .limit(LIMIT)
                 .map(image -> new AuditFinding(
                         key(), AuditSeverity.ERROR, AuditCategory.IMAGES,

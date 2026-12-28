@@ -36,6 +36,7 @@ header .subtitle {
 main {
     padding: 24px 32px;
     max-width: 1100px;
+    margin: 0 auto;
 }
 
 .card {
@@ -62,6 +63,11 @@ th, td {
     padding: 8px 10px;
     border-bottom: 1px solid #e8ecf0;
     vertical-align: top;
+}
+
+/* длинные URL в таблицах не должны ломать вёрстку */
+td {
+    overflow-wrap: anywhere;
 }
 
 th {
@@ -101,6 +107,11 @@ button {
 
 button:hover {
     background: #eaeef2;
+}
+
+button:disabled {
+    opacity: 0.6;
+    cursor: default;
 }
 
 button.primary {
@@ -192,6 +203,7 @@ button.danger {
 
 .screenshots img {
     max-height: 320px;
+    max-width: 100%;
     border: 1px solid #d8dee4;
     border-radius: 6px;
 }
