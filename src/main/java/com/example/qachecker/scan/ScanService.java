@@ -3,6 +3,7 @@ package com.example.qachecker.scan;
 import com.example.qachecker.artifacts.ArtifactStore;
 import com.example.qachecker.audit.AuditEngine;
 import com.example.qachecker.audit.AuditFinding;
+import com.example.qachecker.audit.AuditFindingRepository;
 import com.example.qachecker.browser.PageScanResult;
 import com.example.qachecker.browser.PageScanner;
 import com.example.qachecker.checklist.ChecklistService;
@@ -23,7 +24,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * <p>
  * Работа Playwright выполняется без открытой транзакции; все записи в БД
  * собраны в {@link #persistScan} и выполняются одной транзакцией
- * (TransactionTemplate). При любой ошибке цель помечается FAILED.
+ * (TransactionTemplate). При любой ошибке цель помечается FAILED с текстом ошибки.
  */
 @Service
 public class ScanService {
@@ -35,6 +36,7 @@ public class ScanService {
     private final AuditEngine auditEngine;
     private final ChecklistService checklistService;
     private final SnapshotRepository snapshotRepository;
+    private final AuditFindingRepository auditFindingRepository;
     private final AppProperties props;
     private final TransactionTemplate transactionTemplate;
 
@@ -45,6 +47,7 @@ public class ScanService {
             AuditEngine auditEngine,
             ChecklistService checklistService,
             SnapshotRepository snapshotRepository,
+            AuditFindingRepository auditFindingRepository,
             AppProperties props,
             PlatformTransactionManager transactionManager) {
         this.targetService = targetService;
@@ -54,6 +57,7 @@ public class ScanService {
         this.auditEngine = auditEngine;
         this.checklistService = checklistService;
         this.snapshotRepository = snapshotRepository;
+        this.auditFindingRepository = auditFindingRepository;
         this.props = props;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
@@ -67,12 +71,12 @@ public class ScanService {
             List<AuditFinding> findings = auditEngine.run(result);
             String desktop = relativizeOrNull(result.screenshotDesktop());
             String mobile = relativizeOrNull(result.screenshotMobile());
-            long snapshotId = persistScan(targetId, result, desktop, findings);
+            long snapshotId = persistScan(targetId, result, desktop, mobile, findings);
             return new ScanOutcome(targetId, snapshotId, result.title(), result.durationMs(),
                     desktop, mobile, findings);
         } catch (RuntimeException | IOException e) {
             // markFailed должен срабатывать всегда — и на падении браузера, и на IO
-            targetRepository.markFailed(targetId);
+            targetRepository.markFailed(targetId, describe(e));
             throw new ScanFailedException(targetId, e);
         }
     }
@@ -81,9 +85,11 @@ public class ScanService {
      * Все записи в БД одной транзакцией (Playwright уже отработал).
      */
     private long persistScan(long targetId, PageScanResult result, String desktopScreenshot,
-            List<AuditFinding> findings) {
+            String mobileScreenshot, List<AuditFinding> findings) {
         Long snapshotId = transactionTemplate.execute(status -> {
-            long id = snapshotRepository.insert(targetId, result.ariaTreeJson(), viewport(), desktopScreenshot);
+            long id = snapshotRepository.insert(targetId, result, desktopViewport(), mobileViewport(),
+                    desktopScreenshot, mobileScreenshot);
+            auditFindingRepository.insertAll(id, findings);
             checklistService.regenerateAuto(targetId, findings);
             targetRepository.markScanned(targetId, result.title());
             return id;
@@ -101,8 +107,12 @@ public class ScanService {
         return target.url();
     }
 
-    private String viewport() {
+    private String desktopViewport() {
         return props.getBrowser().getViewportWidth() + "x" + props.getBrowser().getViewportHeight();
+    }
+
+    private String mobileViewport() {
+        return props.getBrowser().getMobileViewportWidth() + "x" + props.getBrowser().getMobileViewportHeight();
     }
 
     private String relativizeOrNull(String absolutePath) {
@@ -110,5 +120,10 @@ public class ScanService {
             return null;
         }
         return artifactStore.relativize(Path.of(absolutePath));
+    }
+
+    private static String describe(Throwable e) {
+        String text = e.getMessage();
+        return (e.getClass().getSimpleName() + (text != null ? ": " + text : "")).trim();
     }
 }

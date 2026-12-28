@@ -5,7 +5,11 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.UUID;
+import java.util.stream.Stream;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
@@ -15,6 +19,8 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class ArtifactStore {
+
+    private static final Logger log = LoggerFactory.getLogger(ArtifactStore.class);
 
     private final Path root;
 
@@ -67,6 +73,42 @@ public class ArtifactStore {
             throw new IllegalArgumentException("путь артефакта вне корня: " + relativePath);
         }
         return resolved;
+    }
+
+    /**
+     * Best-effort удаляет html-артефакт по относительному пути из БД
+     * (вызов при удалении цели; ошибку только логируем).
+     */
+    public void deleteHtml(String relativePath) {
+        if (relativePath == null || relativePath.isBlank()) {
+            return;
+        }
+        try {
+            Files.deleteIfExists(resolve(relativePath));
+        } catch (IOException | IllegalArgumentException e) {
+            log.warn("Не удалось удалить html-артефакт {}: {}", relativePath, e.getMessage());
+        }
+    }
+
+    /**
+     * Best-effort удаляет каталог скриншотов цели вместе с содержимым.
+     */
+    public void deleteScreenshots(long targetId) {
+        Path dir = root.resolve("screenshots").resolve("target-" + targetId);
+        if (!Files.exists(dir)) {
+            return;
+        }
+        try (Stream<Path> paths = Files.walk(dir)) {
+            paths.sorted(Comparator.reverseOrder()).forEach(path -> {
+                try {
+                    Files.delete(path);
+                } catch (IOException e) {
+                    log.warn("Не удалось удалить {}: {}", path, e.getMessage());
+                }
+            });
+        } catch (IOException e) {
+            log.warn("Не удалось удалить каталог скриншотов {}: {}", dir, e.getMessage());
+        }
     }
 
     /**

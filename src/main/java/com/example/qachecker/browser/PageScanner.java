@@ -142,12 +142,16 @@ public class PageScanner {
               const forms = [];
               const inputs = [];
               for (const img of document.images) {
+                const imgRole = (img.getAttribute('role') || '').trim().toLowerCase();
                 images.push({
                   src: img.currentSrc || img.src || '',
                   naturalWidth: img.naturalWidth,
                   naturalHeight: img.naturalHeight,
                   complete: img.complete,
-                  hasAlt: img.getAttribute('alt') !== null
+                  hasAlt: img.getAttribute('alt') !== null,
+                  lazy: (img.getAttribute('loading') || '').toLowerCase() === 'lazy',
+                  ariaHidden: img.getAttribute('aria-hidden') === 'true'
+                    || imgRole === 'presentation' || imgRole === 'none'
                 });
               }
               const seen = new Set();
@@ -316,7 +320,9 @@ public class PageScanner {
                     n.path("naturalWidth").asInt(0),
                     n.path("naturalHeight").asInt(0),
                     n.path("complete").asBoolean(false),
-                    n.path("hasAlt").asBoolean(false)));
+                    n.path("hasAlt").asBoolean(false),
+                    n.path("lazy").asBoolean(false),
+                    n.path("ariaHidden").asBoolean(false)));
         }
         return out;
     }

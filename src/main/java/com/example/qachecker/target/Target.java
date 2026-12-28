@@ -15,6 +15,8 @@ public record Target(
         String sha256,
         ScanStatus scanStatus,
         Instant lastScannedAt,
+        Instant lastAttemptAt,
+        String lastError,
         Instant createdAt) {
 
     /**

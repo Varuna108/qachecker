@@ -53,6 +53,18 @@ public class TargetService {
         return repository.findById(id).orElseThrow(() -> new TargetNotFoundException(id));
     }
 
+    /**
+     * Удаляет цель; снапшоты, чек-лист и прогоны уходят каскадом.
+     * Артефакты с диска (html-файл и каталог скриншотов) подчищаются
+     * best-effort — на ошибке удаления только лог.
+     */
+    public void delete(long id) {
+        Target target = require(id);
+        repository.delete(id);
+        artifactStore.deleteHtml(target.artifactPath());
+        artifactStore.deleteScreenshots(id);
+    }
+
     private static String normalizeUrl(String url) {
         URI uri;
         try {

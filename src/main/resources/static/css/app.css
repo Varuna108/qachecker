@@ -36,6 +36,7 @@ header .subtitle {
 main {
     padding: 24px 32px;
     max-width: 1100px;
+    margin: 0 auto;
 }
 
 .card {
@@ -62,6 +63,11 @@ th, td {
     padding: 8px 10px;
     border-bottom: 1px solid #e8ecf0;
     vertical-align: top;
+}
+
+/* длинные URL в таблицах не должны ломать вёрстку */
+td {
+    overflow-wrap: anywhere;
 }
 
 th {
@@ -101,6 +107,11 @@ button {
 
 button:hover {
     background: #eaeef2;
+}
+
+button:disabled {
+    opacity: 0.6;
+    cursor: default;
 }
 
 button.primary {
@@ -149,6 +160,80 @@ button.danger {
 .muted {
     color: #57606a;
     font-weight: 400;
+}
+
+.badge-sev-error { background: #ffebe9; color: #cf222e; }
+.badge-sev-warning { background: #fff8c5; color: #7d4e00; }
+.badge-sev-info { background: #ddf4ff; color: #0969da; }
+
+.flash {
+    padding: 10px 14px;
+    border-radius: 8px;
+    margin-bottom: 20px;
+    font-size: 14px;
+}
+
+.flash-error {
+    background: #ffebe9;
+    border: 1px solid #cf222e;
+    color: #cf222e;
+}
+
+.target-actions {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+}
+
+.screenshots {
+    display: flex;
+    gap: 20px;
+    flex-wrap: wrap;
+}
+
+.screenshots figure {
+    margin: 0;
+}
+
+.screenshots figcaption {
+    font-size: 12px;
+    color: #57606a;
+    margin-bottom: 6px;
+}
+
+.screenshots img {
+    max-height: 320px;
+    max-width: 100%;
+    border: 1px solid #d8dee4;
+    border-radius: 6px;
+}
+
+.meta {
+    font-size: 13px;
+    margin: 12px 0 0;
+}
+
+details summary {
+    cursor: pointer;
+    color: #0969da;
+    font-size: 13px;
+}
+
+pre {
+    background: #f6f8fa;
+    border: 1px solid #d8dee4;
+    border-radius: 6px;
+    padding: 10px 12px;
+    overflow: auto;
+    max-height: 320px;
+    font-size: 12px;
+}
+
+code {
+    font-size: 12px;
+    background: #f6f8fa;
+    padding: 1px 5px;
+    border-radius: 4px;
 }
 
 .empty {

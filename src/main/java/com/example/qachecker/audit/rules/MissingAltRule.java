@@ -9,7 +9,8 @@ import java.util.List;
 import org.springframework.stereotype.Component;
 
 /**
- * Изображения без атрибута alt.
+ * Изображения без атрибута alt. Декоративные (aria-hidden/presentation)
+ * пропускаются — alt им не нужен.
  */
 @Component
 public class MissingAltRule implements AuditRule {
@@ -26,13 +27,15 @@ public class MissingAltRule implements AuditRule {
         return scan.images().stream()
                 .filter(image -> !image.src().isBlank())
                 .filter(image -> !image.hasAlt())
+                .filter(image -> !image.ariaHidden())
                 .limit(LIMIT)
                 .map(image -> new AuditFinding(
                         key(), AuditSeverity.WARNING, AuditCategory.ACCESSIBILITY,
                         "Изображение без alt",
                         "Изображение '" + image.src() + "' не имеет атрибута alt",
                         "У всех изображений есть атрибут alt",
-                        image.src()))
+                        List.of(image.src()),
+                        0))
                 .toList();
     }
 }

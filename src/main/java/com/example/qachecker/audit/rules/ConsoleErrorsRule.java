@@ -7,11 +7,11 @@ import com.example.qachecker.audit.AuditSeverity;
 import com.example.qachecker.browser.PageScanResult;
 import com.example.qachecker.browser.PageScanResult.ConsoleEntry;
 import java.util.List;
-import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 
 /**
- * JS-ошибки в консоли во время загрузки страницы.
+ * JS-ошибки в консоли во время загрузки страницы (включая pageerror —
+ * необработанное исключение в рантайме).
  */
 @Component
 public class ConsoleErrorsRule implements AuditRule {
@@ -26,20 +26,26 @@ public class ConsoleErrorsRule implements AuditRule {
     @Override
     public List<AuditFinding> evaluate(PageScanResult scan) {
         List<ConsoleEntry> errors = scan.consoleEntries().stream()
-                .filter(entry -> "error".equalsIgnoreCase(entry.kind()))
+                .filter(entry -> "error".equalsIgnoreCase(entry.kind())
+                        || "pageerror".equalsIgnoreCase(entry.kind()))
                 .toList();
         if (errors.isEmpty()) {
             return List.of();
         }
-        String evidence = errors.stream()
+        List<String> evidence = errors.stream()
                 .limit(EVIDENCE_LIMIT)
-                .map(entry -> "- " + entry.text())
-                .collect(Collectors.joining(System.lineSeparator()));
+                .map(ConsoleErrorsRule::describe)
+                .toList();
         return List.of(new AuditFinding(
                 key(), AuditSeverity.ERROR, AuditCategory.CONSOLE,
                 "JS-ошибки в консоли",
-                errors.size() + " записи консоли типа 'error'",
-                "В консоли нет ошибок типа 'error' при загрузке страницы",
-                evidence));
+                errors.size() + " ошибок в консоли (error/pageerror)",
+                "В консоли нет ошибок типа 'error'/'pageerror' при загрузке страницы",
+                evidence,
+                Math.max(0, errors.size() - evidence.size())));
+    }
+
+    private static String describe(ConsoleEntry entry) {
+        return "pageerror".equalsIgnoreCase(entry.kind()) ? "pageerror: " + entry.text() : entry.text();
     }
 }

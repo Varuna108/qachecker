@@ -2,8 +2,8 @@ package com.example.qachecker.checklist;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -38,6 +38,16 @@ public class ChecklistRepository {
                 .stream().findFirst();
     }
 
+    /**
+     * Свободный sort_order для новой записи: максимум + 1 (или 0, если пунктов нет).
+     */
+    public int nextSortOrder(long targetId) {
+        Integer next = jdbc.queryForObject(
+                "select coalesce(max(sort_order), -1) + 1 from checklist_items where target_id = ?",
+                Integer.class, targetId);
+        return next == null ? 0 : next;
+    }
+
     public ChecklistItem insert(long targetId, ChecklistOrigin origin, String category, String title,
             String expectedResult, String checkKey, int sortOrder) {
         return jdbc.queryForObject(
@@ -53,18 +63,15 @@ public class ChecklistRepository {
                 MAPPER, enabled, id);
     }
 
-    public ChecklistItem updateContent(long id, String title, String expectedResult) {
+    public ChecklistItem updateContent(long id, String category, String title, String expectedResult) {
         return jdbc.queryForObject(
-                "update checklist_items set title = ?, expected_result = ? where id = ? returning " + COLUMNS.strip(),
-                MAPPER, title, expectedResult, id);
+                "update checklist_items set category = ?, title = ?, expected_result = ? where id = ? "
+                        + "returning " + COLUMNS.strip(),
+                MAPPER, category, title, expectedResult, id);
     }
 
     public void delete(long id) {
         jdbc.update("delete from checklist_items where id = ?", id);
-    }
-
-    public void deleteAutoByTarget(long targetId) {
-        jdbc.update("delete from checklist_items where target_id = ? and origin = 'AUTO'", targetId);
     }
 
     private static ChecklistItem mapRow(ResultSet rs, int rowNum) throws SQLException {
@@ -82,7 +89,7 @@ public class ChecklistRepository {
     }
 
     private static Instant instant(ResultSet rs, String column) throws SQLException {
-        Timestamp timestamp = rs.getTimestamp(column);
-        return timestamp == null ? null : timestamp.toInstant();
+        OffsetDateTime value = rs.getObject(column, OffsetDateTime.class);
+        return value == null ? null : value.toInstant();
     }
 }
